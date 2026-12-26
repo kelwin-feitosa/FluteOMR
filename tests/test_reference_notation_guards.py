@@ -1,5 +1,6 @@
-"""Guardas musicais: não atribuir precisão a símbolos que o OMR não conhece."""
+"""Contrato rítmico e guardas para notações não suportadas pelo avaliador."""
 
+from fractions import Fraction
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -18,12 +19,14 @@ from fluteomr.music_evaluation import evaluate_music, parse_reference
 from fluteomr.staff_detection import Region
 
 
-def _xml(measures):
+def _xml(measures, *, divisions=2):
     root = ET.Element("score-partwise")
     part = ET.SubElement(root, "part", id="P1")
     for index, notes in enumerate(measures, 1):
         measure = ET.SubElement(part, "measure", number=str(index))
-        ET.SubElement(ET.SubElement(measure, "attributes"), "divisions").text = "2"
+        ET.SubElement(ET.SubElement(measure, "attributes"), "divisions").text = str(
+            divisions
+        )
         for step, octave, duration, alteration in notes:
             note = ET.SubElement(measure, "note")
             pitch = ET.SubElement(note, "pitch")
@@ -159,7 +162,6 @@ def test_invalid_fifths_is_rejected_not_ignored():
         ("accidental", "chromatic_alteration"),
         ("dot", "augmentation_dot"),
         ("tuplet", "tuplet"),
-        ("unsupported_type", "unsupported_note_type"),
     ],
 )
 def test_unrecognized_notation_cannot_inflate_exact_pitch_rhythm_score(
@@ -171,18 +173,57 @@ def test_unrecognized_notation_cannot_inflate_exact_pitch_rhythm_score(
         ET.SubElement(note, "accidental").text = "natural"
     elif notation == "dot":
         ET.SubElement(note, "dot")
-    elif notation == "tuplet":
+    else:
         change = ET.SubElement(note, "time-modification")
         ET.SubElement(change, "actual-notes").text = "3"
         ET.SubElement(change, "normal-notes").text = "2"
-    else:
-        ET.SubElement(note, "type").text = "16th"
     reference = ET.tostring(root)
     report = evaluate_music(reference, _score([[("F", 4, "quarter")]]))
     assert report["status"] == "partial"
     assert report["matches"] == 0
     assert report["skipped_reference_events"] == 1
     assert report["unsupported"][reason] == 1
+    assert report["measure_results"][0]["status"] == "unevaluable"
+
+
+def _typed_note_xml(note_type, ticks, *, divisions):
+    root = ET.fromstring(_xml([[("F", 4, ticks, None)]], divisions=divisions))
+    ET.SubElement(root.find("part/measure/note"), "type").text = note_type
+    return ET.tostring(root)
+
+
+@pytest.mark.parametrize(
+    ("prediction", "matches", "duration_errors", "substitutions"),
+    [("sixteenth", 1, 0, 0), ("eighth", 0, 1, 1)],
+)
+def test_sixteenth_duration_is_evaluated(
+    prediction, matches, duration_errors, substitutions
+):
+    reference = _typed_note_xml("16th", 1, divisions=4)
+    assert parse_reference(reference)[0][0].events[0].duration == Fraction(1, 4)
+
+    report = evaluate_music(reference, _score([[("F", 4, prediction)]]))
+    assert report["status"] == "evaluated"
+    assert report["matches"] == matches
+    assert report["duration_errors"] == duration_errors
+    assert report["substitutions"] == substitutions
+    assert report["skipped_reference_events"] == 0
+
+
+@pytest.mark.parametrize(
+    ("note_type", "ticks", "reason"),
+    [
+        ("16th", 8, "inconsistent_note_type_duration"),
+        ("32nd", 1, "unsupported_note_type"),
+    ],
+)
+def test_inconsistent_or_unsupported_note_type_is_unevaluable(note_type, ticks, reason):
+    reference = _typed_note_xml(note_type, ticks, divisions=8)
+    report = evaluate_music(reference, _score([[("F", 4, "quarter")]]))
+    assert report["status"] == "partial"
+    assert report["matches"] == 0
+    assert report["skipped_reference_events"] == 1
+    assert report["unsupported"] == {reason: 1}
     assert report["measure_results"][0]["status"] == "unevaluable"
 
 

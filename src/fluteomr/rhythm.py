@@ -152,6 +152,41 @@ def _adaptive_secondary_profile(
     return "absent", None
 
 
+def _flag_reaches_from_stem(
+    ink: bytearray,
+    width: int,
+    tip: tuple[int, int],
+    side: int,
+    low: int,
+    high: int,
+    spacing: float,
+) -> bool:
+    """Verifica conexão local da ponta até a parte lateral da curva."""
+    x, y = tip
+    target = x + side * max(2, round(0.5 * spacing))
+    if not 0 <= target < width:
+        return False
+    left, right = sorted((x, target))
+    radius = max(1, round(0.35 * spacing))
+    connected = {
+        (x, row)
+        for row in range(max(low, y - radius), min(high, y + radius) + 1)
+        if ink[row * width + x]
+    }
+    frontier = list(connected)
+    while frontier:
+        column, row = frontier.pop()
+        if column == target:
+            return True
+        for neighbor_x in range(max(left, column - 1), min(right, column + 1) + 1):
+            for neighbor_y in range(max(low, row - 1), min(high, row + 1) + 1):
+                neighbor = (neighbor_x, neighbor_y)
+                if neighbor not in connected and ink[neighbor_y * width + neighbor_x]:
+                    connected.add(neighbor)
+                    frontier.append(neighbor)
+    return False
+
+
 def _flag_evidence(
     ink: bytearray,
     width: int,
@@ -194,7 +229,12 @@ def _flag_evidence(
             and extent >= 0.45 * spacing
             and progression >= 0.2 * spacing
         ):
-            choices.append(("accepted", side, coverage))
+            status = (
+                "accepted"
+                if _flag_reaches_from_stem(ink, width, tip, side, low, high, spacing)
+                else "inconclusive"
+            )
+            choices.append((status, side, coverage))
         elif (
             coverage >= 0.25
             and extent >= 0.25 * spacing

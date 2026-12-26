@@ -426,3 +426,29 @@ def test_eighths_keep_measure_boundaries_and_beams():
     assert [note.findtext("beam") for note in root.findall("./part/measure/note")][
         :2
     ] == ["begin", "end"]
+
+
+def test_detached_curve_does_not_confirm_a_flag():
+    notes = (
+        (145, 2, "quarter", "up"),
+        (215, 4, "quarter", "up"),
+        (285, 3, "eighth", "up"),
+        (355, 5, "half", "down"),
+    )
+    image = _page(notes)
+    # Marca curva na janela da ponta, mas separada da haste por pixels brancos.
+    ImageDraw.Draw(image).line(
+        (160, 69, 163, 78, 167, 87), fill="black", width=3, joint="curve"
+    )
+
+    score = _score(image)
+    recognized = score.parts[0].measures[0].notes
+
+    assert recognized[0].pitch is not None
+    assert recognized[0].duration is None
+    assert [note.duration.kind for note in recognized[1:]] == [
+        "quarter",
+        "eighth",
+        "half",
+    ]
+    assert "unknown_duration" in score.parts[0].measures[0].issues()

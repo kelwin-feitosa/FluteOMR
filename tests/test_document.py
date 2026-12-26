@@ -184,3 +184,29 @@ def test_inconclusive_boundary_blocks_even_when_four_beats_would_close():
     )
     with pytest.raises(ValueError, match="incompleta"):
         to_musicxml(result.score)
+
+
+@pytest.mark.parametrize("y", [510, 551])
+def test_page_reports_a_partially_detected_staff(y):
+    image = _page()
+    ImageDraw.Draw(image).rectangle((40, y - 1, 366, y + 1), fill="white")
+
+    result = transcribe_page(image, layout="solo", allow_clefless=True)
+
+    measures = result.score.parts[0].measures
+    assert [len(measure.notes) for measure in measures] == [4]
+    assert "page:possible_partial_staff" in result.score.issues()
+    with pytest.raises(ValueError, match="incompleta"):
+        to_musicxml(result.score)
+
+
+def test_unassigned_horizontal_rule_does_not_block_page_export():
+    with Image.open(FIXTURE) as source:
+        image = Image.new("RGB", (460, 730), "white")
+        image.paste(source.convert("RGB"), (40, 0))
+    ImageDraw.Draw(image).line((40, 550, 366, 550), fill="black", width=2)
+
+    result = transcribe_page(image, layout="solo", allow_clefless=True)
+
+    assert result.score.issues() == ()
+    assert len(ET.fromstring(to_musicxml(result.score)).findall(".//note")) == 4

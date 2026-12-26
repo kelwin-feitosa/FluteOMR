@@ -201,11 +201,34 @@ def _make_staff(lines: tuple[StaffLine, ...]) -> Staff | None:
     )
 
 
-def _has_horizontal_overlap(staff: Staff) -> bool:
-    left = max(line.x_start for line in staff.lines)
-    right = min(line.x_end for line in staff.lines)
-    min_length = min(line.x_end - line.x_start + 1 for line in staff.lines)
+def _has_horizontal_overlap(lines: tuple[StaffLine, ...]) -> bool:
+    left = max(line.x_start for line in lines)
+    right = min(line.x_end for line in lines)
+    min_length = min(line.x_end - line.x_start + 1 for line in lines)
     return right - left + 1 >= 0.6 * min_length
+
+
+def _has_possible_partial_staff(
+    lines: tuple[StaffLine, ...], staffs: tuple[Staff, ...]
+) -> bool:
+    """Busca quatro linhas livres, admitindo um intervalo de espaçamento duplo."""
+    assigned_y = {line.y for staff in staffs for line in staff.lines}
+    for start in range(len(lines) - 3):
+        fragment = lines[start : start + 4]
+        if any(line.y in assigned_y for line in fragment):
+            continue
+        gaps = sorted(b.y - a.y for a, b in zip(fragment, fragment[1:], strict=False))
+        spacing = (gaps[0] + gaps[1]) / 2
+        # Admitir uma linha interna ausente, mantendo o restante da geometria.
+        if gaps[-1] > 1.5 * spacing:
+            gaps[-1] /= 2
+        if (
+            all(abs(gap - spacing) <= 0.20 * spacing for gap in gaps)
+            and all(line.thickness <= 0.50 * spacing for line in fragment)
+            and _has_horizontal_overlap(fragment)
+        ):
+            return True
+    return False
 
 
 def _group_candidates(
@@ -216,7 +239,7 @@ def _group_candidates(
         staff = _make_staff(lines[start : start + 5])
         if staff is not None:
             refined = _refine_staff_extents(staff, binary, width, height)
-            if _has_horizontal_overlap(refined):
+            if _has_horizontal_overlap(refined.lines):
                 groups.append((start, refined))
     return groups
 
@@ -368,6 +391,8 @@ def detect_staffs(
         diagnostics.append("insufficient_or_inconsistent_lines")
     if len(lines) > 5 * len(staffs):
         diagnostics.append("unassigned_line_candidates")
+        if status == "detected" and _has_possible_partial_staff(lines, staffs):
+            diagnostics.append("possible_partial_staff")
     return DetectionResult(
         gray.width,
         gray.height,

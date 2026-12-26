@@ -64,6 +64,8 @@ def transcribe_page(
         raise ValueError("nenhuma pauta confiável para transcrever na página")
     clefs = detect_treble_clefs(image, detection).observations
     measures, records, failures = [], [], []
+    if "possible_partial_staff" in detection.diagnostics:
+        failures.append("page:possible_partial_staff")
     for index, staff in enumerate(detection.staffs):
         spacing = staff.spacing
         y0 = max(0, floor(staff.lines[0].y - 7 * spacing))

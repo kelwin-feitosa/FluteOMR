@@ -2,10 +2,7 @@
 name: Python dependency advisory audit
 on:
   pull_request:
-    paths:
-      - 'pyproject.toml'
-      - 'requirements-dev.lock'
-      - '.github/workflows/dependency-audit.yml'
+    branches: [main]
   push:
     branches: [main]
     paths:

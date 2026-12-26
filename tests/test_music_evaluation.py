@@ -424,3 +424,34 @@ def test_staff_line_space_and_ink_fragment_do_not_create_extra_head(spacing):
     )
     chosen = _deduplicate_candidates([fragment, space, line], spacing)
     assert chosen == (line, space)
+
+
+@pytest.mark.parametrize(
+    ("note_type", "ticks", "predicted_type"),
+    [("eighth", 2, "quarter"), ("quarter", 4, "half"), ("half", 2, "quarter")],
+)
+def test_inconsistent_reference_type_and_duration_cannot_score_as_correct(
+    note_type, ticks, predicted_type
+):
+    xml = ET.fromstring(_xml([[("E", 4, ticks, None)]]))
+    ET.SubElement(xml.find("part/measure/note"), "type").text = note_type
+    prediction = _score([[("E", 4, predicted_type)]])
+
+    report = evaluate_music(ET.tostring(xml), prediction)
+
+    assert report["measure_results"][0]["status"] == "unevaluable"
+    assert report["matches"] == 0
+    assert report["unsupported"] == {"inconsistent_note_type_duration": 1}
+
+
+@pytest.mark.parametrize(
+    ("note_type", "ticks"), [("eighth", 1), ("quarter", 2), ("half", 4)]
+)
+def test_consistent_reference_type_and_duration_are_scored(note_type, ticks):
+    xml = ET.fromstring(_xml([[("E", 4, ticks, None)]]))
+    ET.SubElement(xml.find("part/measure/note"), "type").text = note_type
+
+    report = evaluate_music(ET.tostring(xml), _score([[("E", 4, note_type)]]))
+
+    assert report["matches"] == 1
+    assert report["measure_results"][0]["status"] == "correct"

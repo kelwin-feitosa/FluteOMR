@@ -112,11 +112,14 @@ def parse_reference(xml: bytes) -> tuple[tuple[MeasureEvents, ...], ...]:
                 unsupported = None
                 note_type = note.findtext("type")
                 if note_type is not None and note_type not in (
+                    "16th",
                     "eighth",
                     "quarter",
                     "half",
                 ):
                     unsupported = "unsupported_note_type"
+                elif note_type == "16th" and duration != Fraction(1, 4):
+                    unsupported = "inconsistent_note_type_duration"
                 if (
                     note.find("time-modification") is not None
                     or note.find("notations/tuplet") is not None

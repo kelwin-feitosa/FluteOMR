@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from xml.etree import ElementTree as ET
 
-from fluteomr.music import MusicScore
+from fluteomr.music import Duration, MusicScore
 
 
 @dataclass(frozen=True)
@@ -133,6 +133,12 @@ def parse_reference(xml: bytes) -> tuple[tuple[MeasureEvents, ...], ...]:
                     or note.find("notations/tied") is not None
                 ):
                     unsupported = "tie"
+                if (
+                    unsupported is None
+                    and note_type in ("eighth", "quarter", "half")
+                    and duration != Duration(note_type).quarters
+                ):
+                    unsupported = "inconsistent_note_type_duration"
                 events.append(
                     Event(
                         step,
